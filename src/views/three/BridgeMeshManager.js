@@ -303,13 +303,17 @@ export class BridgeMeshManager {
     while (this.bridgeGroup.children.length > 0) {
       const obj = this.bridgeGroup.children[0];
       this.bridgeGroup.remove(obj);
-      obj.traverse(child => {
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) {
-          if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-          else child.material.dispose();
-        }
-      });
+      if (this.orbitalFactory && typeof this.orbitalFactory.disposeObject === 'function') {
+        this.orbitalFactory.disposeObject(obj);
+      } else {
+        obj.traverse(child => {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+            else child.material.dispose();
+          }
+        });
+      }
     }
   }
 }

@@ -28,11 +28,11 @@ import { ARRANGEMENT_INFO, NODAL_INFO } from '../constants/Orbitals.js';
 import { PRESET_DEFINITIONS } from '../constants/Presets.js';
 import {
   calculateValenceElectrons,
-  buildAtomicOrbitalDiagram,
   buildDiatomicMODiagram,
-  buildPolyatomicMODiagram,
   getMOExplanationText
 } from '../models/MolecularOrbitalEngine.js';
+import { HistoryService } from './services/HistoryService.js';
+import { MOService } from './services/MOService.js';
 
 export class MoleculeViewModel extends EventEmitter {
   constructor() {
@@ -57,90 +57,66 @@ export class MoleculeViewModel extends EventEmitter {
     this.activePresetKey = null;
     this.selectedMOLevelId = null;
 
-    // Undo / Redo history stacks (up to 3 reversals)
-    this.undoStack = [];
-    this.redoStack = [];
-    this._isRestoring = false;
-    this._isContinuousChange = false;
+    // Undo / Redo history service (up to 3 reversals)
+    this.history = new HistoryService({
+      maxSnapshots: 3,
+      getSnapshot: () => this.model.getSnapshot(),
+      restoreSnapshot: (s) => this.model.restoreSnapshot(s),
+      onChanged: ({ canUndo, canRedo }) => this.emit('historyChanged', { canUndo, canRedo })
+    });
   }
 
-  // --- Undo / Redo System (Up to 3 Reversals) ---
+  // --- History State Accessors (Backward Compatibility) ---
+  get undoStack() { return this.history.undoStack; }
+  set undoStack(s) { this.history.undoStack = s; }
+  get redoStack() { return this.history.redoStack; }
+  set redoStack(s) { this.history.redoStack = s; }
+  get _isRestoring() { return this.history.isRestoring; }
+  set _isRestoring(val) { this.history.isRestoring = val; }
+  get _isContinuousChange() { return this.history.isContinuousChange; }
+  set _isContinuousChange(val) { this.history.isContinuousChange = val; }
+  get canUndo() { return this.history.canUndo; }
+  get canRedo() { return this.history.canRedo; }
+
+  // --- Undo / Redo System (Delegated to HistoryService) ---
   pushUndoSnapshot() {
-    if (this._isRestoring || this._isContinuousChange) return;
-    const snapshot = this.model.getSnapshot();
-    this.undoStack.push(snapshot);
-    if (this.undoStack.length > 3) {
-      this.undoStack.shift();
-    }
-    this.redoStack = [];
-    this.emit('historyChanged', { canUndo: this.canUndo, canRedo: this.canRedo });
+    this.history.pushUndoSnapshot();
   }
 
   beginContinuousChange() {
-    if (this._isContinuousChange || this._isRestoring) return;
-    this.pushUndoSnapshot();
-    this._isContinuousChange = true;
+    this.history.beginContinuousChange();
   }
 
   endContinuousChange() {
-    this._isContinuousChange = false;
-    this.emit('historyChanged', { canUndo: this.canUndo, canRedo: this.canRedo });
-  }
-
-  get canUndo() {
-    return this.undoStack.length > 0;
-  }
-
-  get canRedo() {
-    return this.redoStack.length > 0;
+    this.history.endContinuousChange();
   }
 
   undo() {
-    if (this.undoStack.length === 0) {
+    if (!this.history.canUndo) {
       this.showToast('No more actions to undo (max: 3 reversals)', 'ℹ️');
       return false;
     }
-
-    const current = this.model.getSnapshot();
-    const target = this.undoStack.pop();
-    this.redoStack.push(current);
-    if (this.redoStack.length > 3) {
-      this.redoStack.shift();
+    const success = this.history.undo();
+    if (success) {
+      this.emit('moleculeRestored');
+      this._onStateMutated();
+      this.showToast(`Undid action (${this.undoStack.length}/3 remaining)`, '↩️');
     }
-
-    this._isRestoring = true;
-    this.model.restoreSnapshot(target);
-    this._isRestoring = false;
-
-    this.emit('moleculeRestored');
-    this.emit('historyChanged', { canUndo: this.canUndo, canRedo: this.canRedo });
-    this._onStateMutated();
-    this.showToast(`Undid action (${this.undoStack.length}/3 remaining)`, '↩️');
-    return true;
+    return success;
   }
 
   redo() {
-    if (this.redoStack.length === 0) {
+    if (!this.history.canRedo) {
       this.showToast('No actions to redo', 'ℹ️');
       return false;
     }
-
-    const current = this.model.getSnapshot();
-    const target = this.redoStack.pop();
-    this.undoStack.push(current);
-    if (this.undoStack.length > 3) {
-      this.undoStack.shift();
+    const success = this.history.redo();
+    if (success) {
+      this.emit('moleculeRestored');
+      this._onStateMutated();
+      this.showToast('Redid action', '↪️');
     }
-
-    this._isRestoring = true;
-    this.model.restoreSnapshot(target);
-    this._isRestoring = false;
-
-    this.emit('moleculeRestored');
-    this.emit('historyChanged', { canUndo: this.canUndo, canRedo: this.canRedo });
-    this._onStateMutated();
-    this.showToast('Redid action', '↪️');
-    return true;
+    return success;
   }
 
   // --- Getters ---
@@ -1097,16 +1073,7 @@ export class MoleculeViewModel extends EventEmitter {
 
     const targetAtoms = this.selectedAtoms.length === 2 ? this.selectedAtoms : (this.atoms.length === 2 ? this.atoms : null);
     if (targetAtoms && targetAtoms.length === 2) {
-      const q = this.molecularCharge;
-      if (q === -2) { targetAtoms[0].charge = -1; targetAtoms[1].charge = -1; }
-      else if (q === -1) { targetAtoms[0].charge = -1; targetAtoms[1].charge = 0; }
-      else if (q === 0) { targetAtoms[0].charge = 0; targetAtoms[1].charge = 0; }
-      else if (q === 1) { targetAtoms[0].charge = 1; targetAtoms[1].charge = 0; }
-      else if (q === 2) { targetAtoms[0].charge = 1; targetAtoms[1].charge = 1; }
-      else if (q === 3) { targetAtoms[0].charge = 2; targetAtoms[1].charge = 1; }
-      else if (q === -3) { targetAtoms[0].charge = -2; targetAtoms[1].charge = -1; }
-      else if (q >= 4) { targetAtoms[0].charge = 2; targetAtoms[1].charge = 2; }
-      else if (q <= -4) { targetAtoms[0].charge = -2; targetAtoms[1].charge = -2; }
+      MOService.applyChargeDistribution(targetAtoms, this.molecularCharge);
       this.emit('atomUpdated', targetAtoms[0]);
       this.emit('atomUpdated', targetAtoms[1]);
     } else if (this.atoms.length === 1) {
@@ -1149,128 +1116,13 @@ export class MoleculeViewModel extends EventEmitter {
 
   _syncMOWith3D() {
     const moData = this.getMODiagramData();
-    if (!moData) return;
-
-    const isBroken = (moData.bondOrder <= 0.05);
-
-    // Diatomic or 2-atom system (e.g. H2, O2, or localized bond)
-    let a1 = null;
-    let a2 = null;
-    if (this.atoms.length === 2) {
-      a1 = this.atoms[0];
-      a2 = this.atoms[1];
-    } else if (this.selectedAtoms.length === 2) {
-      a1 = this.selectedAtoms[0];
-      a2 = this.selectedAtoms[1];
-    }
-
-    if (a1 && a2) {
-      // 1. Update bond broken status
-      this.bonds.forEach(b => {
-        if ((b.atomAId === a1.id && b.atomBId === a2.id) || (b.atomAId === a2.id && b.atomBId === a1.id)) {
-          b.setBroken(isBroken);
-        }
-      });
-
-      // 2. Handle s-s diatomic (H2)
-      if (a1.orbitalType === 's' && a2.orbitalType === 's') {
-        if (isBroken) {
-          this.bonds.forEach(b => {
-            if ((b.atomAId === a1.id && b.atomBId === a2.id) || (b.atomAId === a2.id && b.atomBId === a1.id)) {
-              b.setBroken(true);
-            }
-          });
-
-          // Antibonding state:
-          // Opposite phases: a1 is +1 (Red), a2 is -1 (Blue)
-          a1.setPhase(1);
-          a2.setPhase(-1);
-
-          if (!a1._eqPos || !a2._eqPos) {
-            const d = a1.position.distanceTo(a2.position);
-            if (d >= 2.8) {
-              const mid = a1.position.clone().add(a2.position).multiplyScalar(0.5);
-              const dir = a2.position.clone().sub(a1.position).normalize();
-              a1._eqPos = mid.clone().sub(dir.clone().multiplyScalar(0.75));
-              a2._eqPos = mid.clone().add(dir.clone().multiplyScalar(0.75));
-            } else {
-              a1._eqPos = a1.position.clone();
-              a2._eqPos = a2.position.clone();
-            }
-          }
-
-          const bondDir = a2._eqPos.clone().sub(a1._eqPos).normalize();
-          const midPoint = a1._eqPos.clone().add(a2._eqPos).multiplyScalar(0.5);
-
-          // Repulsion: push outward to distance ~3.1
-          a1.position.copy(midPoint.clone().sub(bondDir.clone().multiplyScalar(1.55)));
-          a2.position.copy(midPoint.clone().add(bondDir.clone().multiplyScalar(1.55)));
-
-          // Show vertical Nodal Plane (ψ = 0) at midpoint
-          this.emit('nodalPlaneUpdated', {
-            visible: true,
-            position: midPoint,
-            normal: bondDir,
-            label: 'σ*(1s - 1s) Nodal Plane (ψ = 0)',
-            color: '#38bdf8'
-          });
-        } else {
-          // Bonding state (BO > 0):
-          // Both positive phase (+1, Red)
-          a1.setPhase(1);
-          a2.setPhase(1);
-
-          // Restore equilibrium distance
-          if (a1._eqPos) a1.position.copy(a1._eqPos);
-          if (a2._eqPos) a2.position.copy(a2._eqPos);
-
-          // Hide Nodal Plane
-          this.emit('nodalPlaneUpdated', { visible: false });
-        }
-
-        this.emit('atomUpdated', a1);
-        this.emit('atomUpdated', a2);
-        this.emit('bondsUpdated');
-      } else {
-        // General diatomic (e.g. O2)
-        if (isBroken) {
-          if (!a1._eqPos || !a2._eqPos) {
-            const d = a1.position.distanceTo(a2.position);
-            if (d >= 2.8) {
-              const mid = a1.position.clone().add(a2.position).multiplyScalar(0.5);
-              const dir = a2.position.clone().sub(a1.position).normalize();
-              a1._eqPos = mid.clone().sub(dir.clone().multiplyScalar(0.8));
-              a2._eqPos = mid.clone().add(dir.clone().multiplyScalar(0.8));
-            } else {
-              a1._eqPos = a1.position.clone();
-              a2._eqPos = a2.position.clone();
-            }
-          }
-
-          const bondDir = a2._eqPos.clone().sub(a1._eqPos).normalize();
-          const midPoint = a1._eqPos.clone().add(a2._eqPos).multiplyScalar(0.5);
-
-          a1.position.copy(midPoint.clone().sub(bondDir.clone().multiplyScalar(1.65)));
-          a2.position.copy(midPoint.clone().add(bondDir.clone().multiplyScalar(1.65)));
-
-          this.emit('nodalPlaneUpdated', {
-            visible: true,
-            position: midPoint,
-            normal: bondDir,
-            label: 'Antibonding Nodal Plane (BO = 0.0)',
-            color: '#f472b6'
-          });
-        } else {
-          if (a1._eqPos) a1.position.copy(a1._eqPos);
-          if (a2._eqPos) a2.position.copy(a2._eqPos);
-          this.emit('nodalPlaneUpdated', { visible: false });
-        }
-
-        this.emit('atomUpdated', a1);
-        this.emit('atomUpdated', a2);
-        this.emit('bondsUpdated');
-      }
-    }
+    MOService.syncMOWith3D({
+      atoms: this.atoms,
+      selectedAtoms: this.selectedAtoms,
+      bonds: this.bonds,
+      moData,
+      emit: (evt, data) => this.emit(evt, data)
+    });
   }
 
   setMOViewMode(mode) {
@@ -1286,92 +1138,13 @@ export class MoleculeViewModel extends EventEmitter {
   }
 
   getMODiagramData() {
-    // 0. If board is empty:
-    if (this.atoms.length === 0) {
-      return null;
-    }
-
-    // 1. If 1 atom is selected in localized mode, or only 1 atom exists on board:
-    const selected = this.selectedAtoms;
-    if (selected.length === 1 && (this.moViewMode === 'localized' || this.atoms.length === 1)) {
-      const atom = selected[0];
-      const effCharge = this.atoms.length === 1 ? this.molecularCharge : (atom.charge || 0);
-      return buildAtomicOrbitalDiagram(atom, effCharge);
-    }
-    if (this.atoms.length === 1) {
-      return buildAtomicOrbitalDiagram(this.atoms[0], this.molecularCharge);
-    }
-
-    // 2. If 2 atoms are selected, and mode is 'auto' or 'localized', compute localized bond MO!
-    if (this.moViewMode === 'localized' || (this.moViewMode === 'auto' && selected.length === 2)) {
-      if (selected.length >= 2) {
-        return buildDiatomicMODiagram(selected[0], selected[1], this.molecularCharge);
-      }
-    }
-
-    // 3. If active preset matches polyatomic SALC presets:
-    if (this.activePresetKey) {
-      const pKey = this.activePresetKey;
-      if (pKey === 'preset-h2') {
-        const hAtoms = this.atoms.filter(a => a.element === 'H' || a.name.startsWith('H'));
-        if (hAtoms.length >= 2) {
-          return buildDiatomicMODiagram(hAtoms[0], hAtoms[1], this.molecularCharge);
-        }
-      }
-      if (pKey === 'preset-o2') {
-        const oAtoms = this.atoms.filter(a => a.element === 'O' || a.name.startsWith('O'));
-        if (oAtoms.length >= 2) {
-          return buildDiatomicMODiagram(oAtoms[0], oAtoms[1], this.molecularCharge);
-        }
-      }
-      if (pKey === 'preset-co2' || pKey === 'preset-so2' || pKey === 'preset-h2o' || pKey === 'preset-sp2-c2h4' || pKey === 'preset-sp-c2h2' || pKey === 'preset-sp3-ch4') {
-        return buildPolyatomicMODiagram(pKey, this.atoms, this.molecularCharge);
-      }
-    }
-
-    // 4. Automatic chemical formula composition detection:
-    const elemCounts = {};
-    for (const a of this.atoms) {
-      const el = (a.element || a.name.replace(/[0-9]/g, '')).trim();
-      elemCounts[el] = (elemCounts[el] || 0) + 1;
-    }
-    const numAtoms = this.atoms.length;
-
-    if (elemCounts['H'] === 2 && numAtoms === 2) {
-      return buildDiatomicMODiagram(this.atoms[0], this.atoms[1], this.molecularCharge);
-    }
-    if (elemCounts['O'] === 2 && numAtoms === 2) {
-      return buildDiatomicMODiagram(this.atoms[0], this.atoms[1], this.molecularCharge);
-    }
-    if (elemCounts['C'] === 1 && elemCounts['O'] === 2 && numAtoms === 3) {
-      return buildPolyatomicMODiagram('co2', this.atoms, this.molecularCharge);
-    }
-    if (elemCounts['C'] === 4 && elemCounts['H'] === 6 && numAtoms === 10) {
-      return buildPolyatomicMODiagram('butadiene', this.atoms, this.molecularCharge);
-    }
-    if (elemCounts['S'] === 1 && elemCounts['O'] === 2 && numAtoms === 3) {
-      return buildPolyatomicMODiagram('so2', this.atoms, this.molecularCharge);
-    }
-    if (elemCounts['O'] === 1 && elemCounts['H'] === 2 && numAtoms === 3) {
-      return buildPolyatomicMODiagram('h2o', this.atoms, this.molecularCharge);
-    }
-    if (elemCounts['C'] === 2 && elemCounts['H'] === 4 && numAtoms === 6) {
-      return buildPolyatomicMODiagram('c2h4', this.atoms, this.molecularCharge);
-    }
-    if (elemCounts['C'] === 2 && elemCounts['H'] === 2 && numAtoms === 4) {
-      return buildPolyatomicMODiagram('c2h2', this.atoms, this.molecularCharge);
-    }
-    if (elemCounts['C'] === 1 && elemCounts['H'] === 4 && numAtoms === 5) {
-      return buildPolyatomicMODiagram('ch4', this.atoms, this.molecularCharge);
-    }
-
-    // 5. Fallback: If 2 atoms exist in total, use diatomic
-    if (this.atoms.length === 2) {
-      return buildDiatomicMODiagram(this.atoms[0], this.atoms[1], this.molecularCharge);
-    }
-
-    // 6. Default: Polyatomic generic
-    return buildPolyatomicMODiagram('ch4', this.atoms, this.molecularCharge);
+    return MOService.getMODiagramData({
+      atoms: this.atoms,
+      selectedAtoms: this.selectedAtoms,
+      moViewMode: this.moViewMode,
+      activePresetKey: this.activePresetKey,
+      molecularCharge: this.molecularCharge
+    });
   }
 
   // --- Orbital View Settings ---

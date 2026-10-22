@@ -9,7 +9,7 @@ export class AtomMeshManager {
   constructor(scene, orbitalFactory) {
     this.scene = scene;
     this.orbitalFactory = orbitalFactory;
-    this.atomMeshes = new Map(); // atomId -> { group, nucleusMesh, selectionRing, orbitalGroup, atomModel }
+    this.atomMeshes = new Map(); // atomId -> { group, nucleusMesh, selectionRing, orbitalGroup, atomModel, _orbitalState }
 
     // Selected atom local coordinate axes helper
     this.selectedAtomAxes = this._createAxesHelper();
@@ -114,7 +114,17 @@ export class AtomMeshManager {
       nucleusMesh,
       selectionRing,
       orbitalGroup,
-      atomModel
+      atomModel,
+      _orbitalState: {
+        orbitalType: atomModel.orbitalType,
+        showArrangement: !!atomModel.showArrangement,
+        showNodalPlanes: !!atomModel.showNodalPlanes,
+        phase: atomModel.phase,
+        scale: options.orbitalScale,
+        opacity: options.orbitalOpacity,
+        showBackLobes: options.showBackLobes,
+        showUnhybridP: options.showUnhybridP
+      }
     };
     this.atomMeshes.set(atomModel.id, record);
     return record;
@@ -124,7 +134,7 @@ export class AtomMeshManager {
     const record = this.atomMeshes.get(atomModel.id);
     if (!record) return this.addAtomMesh(atomModel, options);
 
-    // Update transform
+    // Update transform directly (fast path: no geometry rebuild when moving or rotating)
     record.group.position.copy(atomModel.position);
     record.group.rotation.copy(atomModel.rotation);
 
@@ -143,17 +153,40 @@ export class AtomMeshManager {
     // Update selection
     record.selectionRing.visible = atomModel.isSelected;
 
-    // Rebuild orbital mesh
-    record.group.remove(record.orbitalGroup);
-    this.orbitalFactory.disposeObject(record.orbitalGroup);
-    const orbitalOptions = { ...options, phase: atomModel.phase };
-    record.orbitalGroup = this.orbitalFactory.generateOrbitalObject(
-      atomModel.orbitalType,
-      atomModel.showArrangement,
-      atomModel.showNodalPlanes,
-      orbitalOptions
-    );
-    record.group.add(record.orbitalGroup);
+    // Fast check: Only rebuild orbital meshes if orbital parameters actually changed
+    const prev = record._orbitalState;
+    const orbitalChanged = !prev ||
+      prev.orbitalType !== atomModel.orbitalType ||
+      prev.showArrangement !== !!atomModel.showArrangement ||
+      prev.showNodalPlanes !== !!atomModel.showNodalPlanes ||
+      prev.phase !== atomModel.phase ||
+      prev.scale !== options.orbitalScale ||
+      prev.opacity !== options.orbitalOpacity ||
+      prev.showBackLobes !== options.showBackLobes ||
+      prev.showUnhybridP !== options.showUnhybridP;
+
+    if (orbitalChanged) {
+      record.group.remove(record.orbitalGroup);
+      this.orbitalFactory.disposeObject(record.orbitalGroup);
+      const orbitalOptions = { ...options, phase: atomModel.phase };
+      record.orbitalGroup = this.orbitalFactory.generateOrbitalObject(
+        atomModel.orbitalType,
+        atomModel.showArrangement,
+        atomModel.showNodalPlanes,
+        orbitalOptions
+      );
+      record.group.add(record.orbitalGroup);
+      record._orbitalState = {
+        orbitalType: atomModel.orbitalType,
+        showArrangement: !!atomModel.showArrangement,
+        showNodalPlanes: !!atomModel.showNodalPlanes,
+        phase: atomModel.phase,
+        scale: options.orbitalScale,
+        opacity: options.orbitalOpacity,
+        showBackLobes: options.showBackLobes,
+        showUnhybridP: options.showUnhybridP
+      };
+    }
   }
 
   removeAtomMesh(atomId) {
@@ -191,6 +224,16 @@ export class AtomMeshManager {
         orbitalOptions
       );
       record.group.add(record.orbitalGroup);
+      record._orbitalState = {
+        orbitalType: record.atomModel.orbitalType,
+        showArrangement: !!record.atomModel.showArrangement,
+        showNodalPlanes: !!record.atomModel.showNodalPlanes,
+        phase: record.atomModel.phase,
+        scale: options.orbitalScale,
+        opacity: options.orbitalOpacity,
+        showBackLobes: options.showBackLobes,
+        showUnhybridP: options.showUnhybridP
+      };
     });
   }
 

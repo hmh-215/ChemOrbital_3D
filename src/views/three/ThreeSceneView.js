@@ -112,6 +112,17 @@ export class ThreeSceneView {
     this.lastPointerUpPos = { x: 0, y: 0 };
     this.activePanKeys = new Set();
 
+    // 8b. Performance & Reusable scratch vectors (zero garbage collection in hot loops)
+    this.needsRender = true;
+    this._idleFrames = 0;
+    this._panVRight = new THREE.Vector3();
+    this._panVUp = new THREE.Vector3();
+    this._panVDummy = new THREE.Vector3();
+    this._panShift = new THREE.Vector3();
+    this._scratchDir = new THREE.Vector3();
+    this._scratchMid = new THREE.Vector3();
+    this._scratchUp = new THREE.Vector3(0, 1, 0);
+
     // 9. Bind methods & setup listeners
     this._bindEvents();
     this._subscribeViewModel();
@@ -127,46 +138,60 @@ export class ThreeSceneView {
     requestAnimationFrame(this.animate);
   }
 
+  requestRender() {
+    this.needsRender = true;
+    this._idleFrames = 0;
+  }
+
   _subscribeViewModel() {
     this.vm.on('atomAdded', (atom) => {
       this.atomManager.addAtomMesh(atom, this._getOrbitalOptions());
       this._syncBonds();
+      this.requestRender();
     });
 
     this.vm.on('atomRemoved', (atomId) => {
       this.atomManager.removeAtomMesh(atomId);
       this._syncBonds();
       this._syncBridges();
+      this.requestRender();
     });
 
     this.vm.on('atomUpdated', (atom) => {
       this.atomManager.updateAtomMesh(atom, this._getOrbitalOptions());
       if (atom === this.vm.primarySelectedAtom) this.atomManager.syncAxes(atom);
       this._syncBonds();
+      this.requestRender();
     });
 
     this.vm.on('selectionChanged', (selectedIds) => {
       this.atomManager.updateSelection(selectedIds, this.vm.primarySelectedAtom);
+      this.requestRender();
     });
 
     this.vm.on('bondAdded', () => {
       this._syncBonds();
+      this.requestRender();
     });
 
     this.vm.on('bondRemoved', () => {
       this._syncBonds();
+      this.requestRender();
     });
 
     this.vm.on('bondsUpdated', () => {
       this._syncBonds();
+      this.requestRender();
     });
 
     this.vm.on('bridgeAdded', () => {
       this._syncBridges();
+      this.requestRender();
     });
 
     this.vm.on('bridgesCleared', () => {
       this.bridgeManager.clearAll();
+      this.requestRender();
     });
 
     this.vm.on('moleculeReset', () => {
@@ -174,6 +199,7 @@ export class ThreeSceneView {
       this.bondManager.clearAll();
       this.bridgeManager.clearAll();
       this.updateNodalPlane({ visible: false });
+      this.requestRender();
     });
 
     this.vm.on('moleculeRestored', () => {
@@ -187,21 +213,25 @@ export class ThreeSceneView {
       this._syncBonds();
       this._syncBridges();
       this.atomManager.updateSelection(this.vm.selectedIds, this.vm.primarySelectedAtom);
+      this.requestRender();
     });
 
     this.vm.on('nodalPlaneUpdated', (data) => {
       this.updateNodalPlane(data);
+      this.requestRender();
     });
 
     this.vm.on('displaySettingsChanged', () => {
       this.atomManager.rebuildAllOrbitals(this._getOrbitalOptions());
       this._syncBridges();
+      this.requestRender();
     });
 
     this.vm.on('cameraRequested', ({ position, target }) => {
       if (position) this.camera.position.copy(position);
       if (target) this.controls.target.copy(target);
       this.controls.update();
+      this.requestRender();
     });
 
     this.vm.on('themeChanged', (isLight) => {
@@ -212,6 +242,7 @@ export class ThreeSceneView {
       // Nodal planes / outlines use theme-dependent colours -> rebuild orbital groups
       this.orbitalFactory.setTheme(isLight);
       this.atomManager.rebuildAllOrbitals(this._getOrbitalOptions());
+      this.requestRender();
     });
 
     this.vm.on('modeChanged', (mode) => {
@@ -227,6 +258,11 @@ export class ThreeSceneView {
         if (this.previewLineHitProxy) this.previewLineHitProxy.visible = false;
         this.renderer.domElement.style.cursor = 'default';
       }
+      this.requestRender();
+    });
+
+    this.vm.on('renderNeeded', () => {
+      this.requestRender();
     });
   }
 
@@ -269,20 +305,23 @@ export class ThreeSceneView {
 
   _updatePreviewLineHitProxy(p1, p2) {
     if (!this.previewLineHitProxy) return;
-    const dir = new THREE.Vector3().subVectors(p2, p1);
-    const len = dir.length();
+    this._scratchDir.subVectors(p2, p1);
+    const len = this._scratchDir.length();
     if (len < 0.001) return;
-    const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+    this._scratchMid.addVectors(p1, p2).multiplyScalar(0.5);
 
-    this.previewLineHitProxy.position.copy(mid);
+    this.previewLineHitProxy.position.copy(this._scratchMid);
     this.previewLineHitProxy.scale.set(1, len, 1);
-    this.previewLineHitProxy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    this.previewLineHitProxy.quaternion.setFromUnitVectors(this._scratchUp, this._scratchDir.normalize());
     this.previewLineHitProxy.updateMatrixWorld(true);
     this.previewLineHitProxy.visible = true;
   }
 
   _bindEvents() {
     const dom = this.renderer.domElement;
+
+    // Controls change triggers render
+    this.controls.addEventListener('change', () => this.requestRender());
 
     // Pointer move
     dom.addEventListener('pointermove', (e) => {
@@ -323,6 +362,7 @@ export class ThreeSceneView {
               this._updatePreviewLineHitProxy(parentAtom.position, attachInfo.attachPos);
 
               dom.style.cursor = 'crosshair';
+              this.requestRender();
               return;
             }
           }
@@ -338,19 +378,24 @@ export class ThreeSceneView {
           }
         }
 
+        const wasPreviewVisible = this.quickBuildPreview.visible;
         this.currentQuickBuildTarget = null;
         this.quickBuildPreview.visible = false;
         this.previewLine.visible = false;
         if (this.previewLineHitProxy) this.previewLineHitProxy.visible = false;
         dom.style.cursor = 'default';
+        if (wasPreviewVisible) this.requestRender();
       }
     });
 
     dom.addEventListener('pointerleave', () => {
       this.currentQuickBuildTarget = null;
-      this.quickBuildPreview.visible = false;
-      this.previewLine.visible = false;
-      if (this.previewLineHitProxy) this.previewLineHitProxy.visible = false;
+      if (this.quickBuildPreview.visible) {
+        this.quickBuildPreview.visible = false;
+        this.previewLine.visible = false;
+        if (this.previewLineHitProxy) this.previewLineHitProxy.visible = false;
+        this.requestRender();
+      }
     });
 
     // Pointer down
@@ -432,6 +477,7 @@ export class ThreeSceneView {
             this.vm.selectAtom(atom.id, true);
           }
         });
+        this.requestRender();
         return;
       }
 
@@ -477,6 +523,7 @@ export class ThreeSceneView {
               this.vm.selectAtom(record.bondModel.atomAId, true);
               this.vm.selectAtom(record.bondModel.atomBId, true);
               this.vm.showToast(`Selected bond ${record.bondModel.atomAId}—${record.bondModel.atomBId}`, '🔗');
+              this.requestRender();
               return;
             }
           }
@@ -488,12 +535,14 @@ export class ThreeSceneView {
         this.controls.target.copy(hitAtom.position);
         this.controls.update();
         this.vm.showToast(`Focused camera on ${hitAtom.name}`, '🔍');
+        this.requestRender();
         return;
       }
 
       // Shift + Double Click: select all atoms of same element
       if (isDblClick && isShift && hitAtom) {
         this.vm.selectAtomsByType(hitAtom.element, isCtrl);
+        this.requestRender();
         return;
       }
 
@@ -521,6 +570,7 @@ export class ThreeSceneView {
           this.quickBuildPreview.visible = false;
           this.previewLine.visible = false;
           if (this.previewLineHitProxy) this.previewLineHitProxy.visible = false;
+          this.requestRender();
           return;
         }
       }
@@ -532,6 +582,7 @@ export class ThreeSceneView {
         } else {
           this.vm.selectAtom(hitAtom.id, false);
         }
+        this.requestRender();
         return;
       }
 
@@ -539,6 +590,7 @@ export class ThreeSceneView {
       if (!isCtrl && !isShift) {
         this.vm.deselectAllAtoms();
       }
+      this.requestRender();
     });
 
     // Resize (Window & Container Observer)
@@ -549,6 +601,7 @@ export class ThreeSceneView {
         this.camera.aspect = w / h;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(w, h);
+        this.requestRender();
       }
     };
     window.addEventListener('resize', resizeHandler);
@@ -568,12 +621,14 @@ export class ThreeSceneView {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
         this.activePanKeys.add(e.key);
+        this.requestRender();
       }
     });
 
     window.addEventListener('keyup', (e) => {
       if (this.activePanKeys.has(e.key)) {
         this.activePanKeys.delete(e.key);
+        this.requestRender();
       }
     });
 
@@ -589,6 +644,7 @@ export class ThreeSceneView {
 
     if (!options || !options.visible) {
       this.nodalPlaneGroup.visible = false;
+      this.requestRender();
       return;
     }
 
@@ -598,12 +654,11 @@ export class ThreeSceneView {
     const planeColor = options.color || '#38bdf8';
 
     // 1. Translucent Nodal Surface Plane (ψ = 0)
-    const size = 3.2;
-    const planeGeom = new THREE.PlaneGeometry(size, size);
+    const planeGeom = new THREE.PlaneGeometry(3.6, 3.6);
     const planeMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: new THREE.Color(planeColor),
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.32,
       side: THREE.DoubleSide,
       depthWrite: false
     });
@@ -612,11 +667,10 @@ export class ThreeSceneView {
     planeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
     this.nodalPlaneGroup.add(planeMesh);
 
-    // 2. Clear Perimeter Border Edges
+    // 2. Outlined Wireframe Border
     const edgesGeom = new THREE.EdgesGeometry(planeGeom);
     const edgesMat = new THREE.LineBasicMaterial({
-      color: 0x0284c7,
-      linewidth: 2,
+      color: new THREE.Color(planeColor),
       transparent: true,
       opacity: 0.95
     });
@@ -631,17 +685,11 @@ export class ThreeSceneView {
       sprite.position.copy(pos.clone().add(perp.multiplyScalar(1.95)));
       this.nodalPlaneGroup.add(sprite);
     }
+    this.requestRender();
   }
 
   animate() {
     requestAnimationFrame(this.animate);
-
-    // Make selection rings face camera
-    this.atomManager.atomMeshes.forEach(record => {
-      if (record.selectionRing && record.selectionRing.visible) {
-        record.selectionRing.quaternion.copy(record.group.quaternion).invert().multiply(this.camera.quaternion);
-      }
-    });
 
     // Handle continuous smooth 60fps pan while arrow keys are held
     if (this.activePanKeys && this.activePanKeys.size > 0) {
@@ -656,29 +704,46 @@ export class ThreeSceneView {
       }
     }
 
-    this.controls.update();
-    if (this.orientationGizmo) {
-      this.orientationGizmo.update(this.camera);
+    // Damping check: controls.update() returns true while motion continues
+    const controlsMoved = this.controls.update();
+    if (controlsMoved) {
+      this.needsRender = true;
+      this._idleFrames = 0;
     }
-    this.renderer.render(this.scene, this.camera);
+
+    // Render when dirty or settling within 4 grace frames
+    if (this.needsRender || this._idleFrames < 4 || (this.activePanKeys && this.activePanKeys.size > 0)) {
+      // Make selection rings face camera
+      this.atomManager.atomMeshes.forEach(record => {
+        if (record.selectionRing && record.selectionRing.visible) {
+          record.selectionRing.quaternion.copy(record.group.quaternion).invert().multiply(this.camera.quaternion);
+        }
+      });
+
+      if (this.orientationGizmo) {
+        this.orientationGizmo.update(this.camera);
+      }
+      this.renderer.render(this.scene, this.camera);
+
+      this._idleFrames++;
+      this.needsRender = false;
+    }
   }
 
   panCamera(deltaX, deltaY) {
-    const vRight = new THREE.Vector3();
-    this.camera.matrix.extractBasis(vRight, new THREE.Vector3(), new THREE.Vector3());
-    vRight.normalize();
-
-    const vUp = new THREE.Vector3();
-    this.camera.matrix.extractBasis(new THREE.Vector3(), vUp, new THREE.Vector3());
-    vUp.normalize();
+    this.camera.matrix.extractBasis(this._panVRight, this._panVUp, this._panVDummy);
+    this._panVRight.normalize();
+    this._panVUp.normalize();
 
     const dist = this.camera.position.distanceTo(this.controls.target);
     const speed = Math.max(0.12, dist * 0.035);
 
-    const shift = vRight.multiplyScalar(deltaX * speed).add(vUp.multiplyScalar(deltaY * speed));
-    this.camera.position.add(shift);
-    this.controls.target.add(shift);
+    this._panShift.copy(this._panVRight).multiplyScalar(deltaX * speed)
+      .addScaledVector(this._panVUp, deltaY * speed);
+    this.camera.position.add(this._panShift);
+    this.controls.target.add(this._panShift);
     this.controls.update();
+    this.requestRender();
   }
 
   orbitCameraDelta(deltaTheta, deltaPhi) {
@@ -698,13 +763,14 @@ export class ThreeSceneView {
     this.camera.position.copy(target).add(offset);
     this.camera.lookAt(target);
     this.controls.update();
+    this.requestRender();
   }
 
   resetCamera() {
     this.camera.position.set(0, 3, 10);
     this.controls.target.set(0, 0, 0);
     this.controls.update();
+    this.requestRender();
     this.vm.showToast('Camera centered', '⟲');
   }
 }
-
