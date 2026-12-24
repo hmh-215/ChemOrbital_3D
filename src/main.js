@@ -1,92 +1,47 @@
-/**
- * main.js
- * Application entry point for ChemOrbital 3D.
- * Bootstraps MVVM architecture: Model, ViewModel, ThreeSceneView, and UIController.
- */
-import { MoleculeViewModel } from './viewmodels/MoleculeViewModel.js';
-import { ThreeSceneView } from './views/three/ThreeSceneView.js';
-import { UIController } from './views/ui/UIController.js';
+/** Entry point: wires the editor to the 3D view and the interface. */
+import { Editor } from './editor/Editor.js';
+import { PRESETS, PRESET_ALIASES } from './editor/presets.js';
+import { SceneView } from './scene/SceneView.js';
+import { Workspace } from './ui/Workspace.js';
+import { Panel } from './ui/Panel.js';
+import { bindShortcuts } from './ui/shortcuts.js';
+import { $ } from './ui/dom.js';
 
-import * as ChemistryMath from './models/ChemistryMath.js';
+const editor = new Editor();
+const scene = new SceneView($('stage'), editor, { marquee: $('marquee'), readout: $('readout') });
+const workspace = new Workspace(editor);
+const panel = new Panel(editor);
+bindShortcuts(editor, scene);
 
-// ?preset=<alias> -> preset key understood by MoleculeViewModel.loadPreset()
-const URL_PRESET_ALIASES = {
-  'c2h4': 'preset-sp2-c2h4', 'sp2-c2h4': 'preset-sp2-c2h4',
-  'c2h2': 'preset-sp-c2h2', 'sp-c2h2': 'preset-sp-c2h2',
-  'benzene': 'preset-benzene',
-  'ch4': 'preset-sp3-ch4', 'sp3-ch4': 'preset-sp3-ch4',
-  'd': 'preset-d-orbitals', 'd-orbitals': 'preset-d-orbitals',
-  'so2': 'preset-so2', 'preset-so2': 'preset-so2'
+// Many changes can arrive in one frame (a drag, for example); draw the interface once.
+let queued = false;
+const render = () => {
+  queued = false;
+  workspace.render();
+  panel.render();
 };
-const VALID_MODES = ['orbit', 'build', 'box'];
+editor.on('change', () => {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(render);
+});
 
-function applyUrlParameters(viewModel) {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const presetParam = params.get('preset') || params.get('demo');
-
-    if (presetParam === 'antibonding') {
-      viewModel.loadPreset('preset-sp2-c2h4');
-      viewModel.clearBridges();
-      viewModel.rotateSelectedAtomsAxisDelta('x', 180);
-      viewModel.bridgeSelectedOrbitals();
-    } else if (presetParam && URL_PRESET_ALIASES[presetParam]) {
-      viewModel.loadPreset(URL_PRESET_ALIASES[presetParam]);
-    }
-
-    const modeParam = params.get('mode');
-    if (VALID_MODES.includes(modeParam)) {
-      viewModel.setInteractionMode(modeParam);
-    }
-
-    // ?theme=dark|light overrides the (light) default
-    const themeParam = params.get('theme');
-    if (themeParam === 'dark' || themeParam === 'light') {
-      viewModel.setTheme(themeParam === 'light');
-    }
-  } catch (err) {
-    console.warn('URL parameter parse error:', err);
-  }
+/** ?preset=benzene&mode=build. `demo` and the older preset and mode names still work. */
+function openFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const wanted = (params.get('preset') || params.get('demo') || '').toLowerCase();
+  const id = PRESET_ALIASES[wanted] || wanted;
+  editor.loadPreset(PRESETS.some((p) => p.id === id) ? id : 'ch4');
+  const tool = { orbit: 'select', build: 'build', box: 'box' }[params.get('mode')];
+  if (tool) editor.setTool(tool);
+  editor.history.clear();
 }
 
-function init() {
-  const container = document.getElementById('viewport-container');
-  const marquee = document.getElementById('selection-marquee');
+try {
+  editor.light = localStorage.getItem('chemorbital-theme') === 'light';
+} catch { /* storage may be blocked */ }
+openFromUrl();
+render();
 
-  // 1. ViewModel (owns the Model)
-  const viewModel = new MoleculeViewModel();
-
-  // 2. Views
-  const threeScene = new ThreeSceneView(container, marquee, viewModel);
-  const uiController = new UIController(viewModel, threeScene);
-
-  // Expose global references for testing and the browser console
-  window.__app = { viewModel, threeScene, uiController, vm: viewModel, ChemistryMath };
-  window.app = window.__app;
-  window.vm = viewModel;
-  window.ChemistryMath = ChemistryMath;
-
-  // 3. Default state: a single carbon atom with no orbital shown yet
-  const defaultAtom = viewModel.addAtom({
-    name: 'C1',
-    element: 'C',
-    color: '#334155',
-    radius: 0.42,
-    orbitalType: 'none',
-    position: new THREE.Vector3(0, 0, 0)
-  });
-  viewModel.selectAtom(defaultAtom.id);
-  viewModel.setInteractionMode('orbit');
-
-  // 4. URL query parameters (presets, mode, theme)
-  applyUrlParameters(viewModel);
-
-  // 5. Explicitly synchronize initial theme across 3D scene and UI
-  viewModel.emit('themeChanged', viewModel.isLight);
-}
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init);
-} else {
-  init();
-}
+/** For the browser console. */
+window.app = { editor, scene, render };

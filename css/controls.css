@@ -1,0 +1,88 @@
+button, input, select, summary { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--raised);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.icon { width: 34px; padding: 0; }
+.btn.danger { color: var(--bad); }
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+.row .btn { flex: 1 1 auto; padding-inline: 8px; }
+
+.segmented { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--raised); }
+.segmented button { flex: 1; min-height: 30px; padding: 3px 10px; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+.segmented.wide button { padding-inline: 2px; }
+.segmented button:hover { background: var(--hover); }
+.segmented button[aria-pressed="true"] { background: var(--active); color: var(--on-active); }
+.segmented button:disabled { opacity: 0.35; cursor: default; background: none; }
+
+/* Element chips */
+.element { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius); background: var(--raised); cursor: pointer; font-weight: 600; }
+.element:hover { background: var(--hover); }
+.element[aria-pressed="true"] { background: var(--active); color: var(--on-active); }
+.dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgb(127 135 140 / 0.7); flex: none; }
+
+/* Orbital picker */
+.orbital-group { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 8px; }
+.orbital-group.six { grid-template-columns: repeat(6, 1fr); }
+.orbital { display: grid; justify-items: center; gap: 1px; padding: 4px 0 5px; border: 1px solid transparent; border-radius: var(--radius); background: var(--raised); cursor: pointer; font-size: 13px; }
+.orbital svg { width: 38px; height: 38px; stroke: none; }
+.orbital:hover { background: var(--hover); }
+.orbital[aria-pressed="true"] { border-color: var(--ink); background: var(--hover); font-weight: 650; }
+.orbital sub { font-size: 9px; line-height: 0; }
+
+input[type="text"], select {
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  user-select: text;
+}
+input[type="color"] { width: 48px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: none; cursor: pointer; }
+input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 4px 0; accent-color: var(--ink); }
+input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--ink); flex: none; }
+
+.slider { display: grid; grid-template-columns: 1fr auto; }
+.slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.switch { display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; }
+.switch em { color: var(--muted); font-style: normal; font-size: 13px; }
+.switch:has(:disabled) { opacity: 0.45; cursor: default; }
+.field { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+
+.align { display: grid; gap: 6px; justify-items: start; }
+
+.who { grid-template-columns: 1fr 1fr; }
+#many { align-self: center; }
+
+.menu { position: relative; }
+.menu summary { list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu-body { position: absolute; right: 0; top: 42px; width: 268px; display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow); }
+
+.example { display: grid; gap: 1px; padding: 10px 12px; border: 0; border-radius: 10px; background: var(--raised); text-align: left; cursor: pointer; }
+.example:hover { background: var(--hover); }
+.example strong { font-size: 18px; font-weight: 600; }
+.example small { color: var(--muted); font-size: 13px; line-height: 1.3; }
+
+.chip { display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 6px; border: 1px solid transparent; border-radius: 99px; background: var(--raised); cursor: pointer; font-size: 13px; }
+.chip:hover { background: var(--hover); }
+.chip[aria-pressed="true"] { border-color: var(--ink); }
+
+@media (max-width: 760px) {
+  .btn, .element, .segmented button { min-height: 40px; }
+}

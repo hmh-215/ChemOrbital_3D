@@ -1,0 +1,35 @@
+:root {
+  color-scheme: dark;
+  --canvas: #17191c;
+  --panel: #1f2226;
+  --raised: #2b2f34;
+  --hover: #363b41;
+  --line: #3a3f45;
+  --ink: #eef0ee;
+  --muted: #a7aeb2;
+  --active: #eef0ee;
+  --on-active: #17191c;
+  --sigma: #e5484d;
+  --pi: #3e7bfa;
+  --good: #6fcf97;
+  --bad: #ff9aa2;
+  --shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+  --radius: 8px;
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f4f5f3;
+  --panel: #ffffff;
+  --raised: #eceeeb;
+  --hover: #dfe2de;
+  --line: #d3d7d2;
+  --ink: #1b1e20;
+  --muted: #586065;
+  --active: #1b1e20;
+  --on-active: #ffffff;
+  --good: #1d7a4c;
+  --bad: #b4232c;
+  --shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+}

@@ -1,38 +1,23 @@
-/**
- * EventEmitter
- * Lightweight publish/subscribe event bus for MVVM architecture.
- */
+/** Minimal publish/subscribe bus. `on` returns an unsubscribe function. */
 export class EventEmitter {
   constructor() {
     this._listeners = new Map();
   }
 
   on(event, callback) {
-    if (!this._listeners.has(event)) {
-      this._listeners.set(event, []);
-    }
-    this._listeners.get(event).push(callback);
-    return () => this.off(event, callback);
+    if (!this._listeners.has(event)) this._listeners.set(event, new Set());
+    this._listeners.get(event).add(callback);
+    return () => this._listeners.get(event).delete(callback);
   }
 
-  off(event, callback) {
-    if (!this._listeners.has(event)) return;
-    const callbacks = this._listeners.get(event).filter(cb => cb !== callback);
-    if (callbacks.length === 0) {
-      this._listeners.delete(event);
-    } else {
-      this._listeners.set(event, callbacks);
-    }
-  }
-
-  emit(event, ...args) {
-    if (!this._listeners.has(event)) return;
-    const callbacks = [...this._listeners.get(event)];
-    for (const cb of callbacks) {
+  emit(event, payload) {
+    const callbacks = this._listeners.get(event);
+    if (!callbacks) return;
+    for (const callback of [...callbacks]) {
       try {
-        cb(...args);
+        callback(payload);
       } catch (err) {
-        console.error(`Error in event listener for "${event}":`, err);
+        console.error(`Error in "${event}" listener:`, err);
       }
     }
   }
