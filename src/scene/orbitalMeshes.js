@@ -117,8 +117,8 @@ function lobe(geometry, dir, material) {
   return mesh;
 }
 
-/** Orbital cloud for one atom, in the atom's own frame, colored by `roles`. Pickable meshes carry `userData.lobe`. */
-export function buildOrbital(id, { outline: showOutline, nodes, roles, view, materials }) {
+/** Orbital cloud for one atom, in the atom's own frame, colored by `roles` and drawn along `lines`. Pickable meshes carry `userData.lobe`. */
+export function buildOrbital(id, { outline: showOutline, nodes, roles, lines, view, materials }) {
   const data = orbitalData(id);
   const group = new THREE.Group();
 
@@ -129,10 +129,11 @@ export function buildOrbital(id, { outline: showOutline, nodes, roles, view, mat
   }
   data.lobes.forEach((l, i) => {
     if (l.kind === 'free' && !view.freeP) return;
-    const mesh = lobe(LOBES[l.kind], l.d, (l.kind === 'free' ? materials.free : materials.lobe)[roles[i]]);
+    const line = lines[i] || l.d;
+    const mesh = lobe(LOBES[l.kind], line, (l.kind === 'free' ? materials.free : materials.lobe)[roles[i]]);
     mesh.userData.lobe = { kind: l.kind, d: l.d };
     group.add(mesh);
-    if (l.kind === 'hybrid' && view.backLobes) group.add(lobe(LOBES.back, l.d.map((v) => -v), materials.lobe.sigma));
+    if (l.kind === 'hybrid' && view.backLobes) group.add(lobe(LOBES.back, line.map((v) => -v), materials.lobe.sigma));
   });
   if (data.torus) group.add(new THREE.Mesh(TORUS, materials.lobe[roles[0]]));
   if (nodes) group.add(nodalSurfaces(data));

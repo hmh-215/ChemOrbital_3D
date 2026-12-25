@@ -64,6 +64,11 @@ input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var
 .switch:has(:disabled) { opacity: 0.45; cursor: default; }
 .field { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 
+.turn { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.turn-axis { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: 4px; }
+.turn-axis .btn { padding: 0; font-size: 17px; }
+#length-box { display: grid; gap: 10px; }
+
 .align { display: grid; gap: 6px; justify-items: start; }
 
 .who { grid-template-columns: 1fr 1fr; }

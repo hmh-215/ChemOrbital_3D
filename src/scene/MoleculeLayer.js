@@ -4,7 +4,7 @@
  */
 import { buildOrbital, CloudMaterials } from './orbitalMeshes.js';
 import { resolveLink } from '../chemistry/overlaps.js';
-import { lobeRoles, pDirs } from '../chemistry/geometry.js';
+import { lobeLines, lobeRoles, pDirs } from '../chemistry/geometry.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const UNIT_SPHERE = new THREE.SphereGeometry(1, 32, 24);
@@ -89,10 +89,11 @@ export class MoleculeLayer {
       r.ring.visible = selection.has(atom.id);
 
       const roles = lobeRoles(molecule, atom);
-      const key = [atom.orbital, roles, atom.outline, atom.nodes, view.scale, view.backLobes, view.freeP].join();
+      const lines = lobeLines(molecule, atom);
+      const key = [atom.orbital, roles, lines.join(';'), atom.outline, atom.nodes, view.scale, view.backLobes, view.freeP].join();
       if (key !== r.key) {
         if (r.orbital) r.group.remove(r.orbital);
-        r.orbital = buildOrbital(atom.orbital, { outline: atom.outline, nodes: atom.nodes, roles, view, materials: this.materials });
+        r.orbital = buildOrbital(atom.orbital, { outline: atom.outline, nodes: atom.nodes, roles, lines, view, materials: this.materials });
         r.group.add(r.orbital);
         r.key = key;
       }

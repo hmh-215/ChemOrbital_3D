@@ -26,7 +26,7 @@ An interactive 3D web app for General Chemistry. Build molecules from atomic and
 | Tool | Key | What it does |
 | :--- | :--- | :--- |
 | Move | V | Drag an atom, or drag an arrow to move along one axis |
-| Turn | R | Drag a ring to turn the orbital in 15° steps. Hold Alt for 1° |
+| Turn | R | Drag a ring to turn the atom and what is bonded to it in 15° steps. Hold Alt for 1° |
 | Build | B | Click a lobe to attach an atom, or empty space to place one |
 | Bond | L | Drag from atom to atom. Repeat for single, double, triple |
 | Box | M | Drag a box to select. Shift+drag does this with any tool |
@@ -42,11 +42,16 @@ With every tool, drag empty space to look around, scroll to zoom and right-drag 
 It shows only what applies to the current selection, and every change applies to all selected atoms.
 
 - **Orbital**: sp to sp³d², s, p and d orbitals, with shape outlines and nodal surfaces.
-- **Turn lobes to bonds** is for an orbital that no longer matches its bonds, for example after you turned it or moved a neighbor. It turns the orbital back and lines up p orbitals for π bonds; atoms stay where they are. The button is off when there is nothing to correct.
+- **Restore ideal shape** appears when bond angles or lengths are off, or a π bond is broken. It swings the attached groups back onto the lobes and resets the bond lengths. Rings keep their shape.
 - **Bond** (two atoms selected): none, single, double or triple, and the state of each overlap.
 - Name, element, color and nucleus size.
 
-There are no angle or coordinate fields: new atoms snap onto the lobes, and the **Move** and **Turn** tools change the rest directly in the view.
+**Advanced settings** is folded by default. It has buttons that turn the selection by 1°, 15° or 90°, and a slider for the length of each bond.
+
+## Turn and move
+
+- **Turning an atom carries everything bonded to it**, so lobes stay on their bonds. The X ring follows one of the atom's bonds (a π bond first) and twists only this side of it. In ethylene, a quarter twist breaks the π bond.
+- **Moving an atom stretches its bonds**, and the orbitals at both ends turn to follow. A readout shows each length; 100% is the usual one.
 
 Orbital size, opacity, back lobes and labels are in the **Display** menu.
 
@@ -68,7 +73,7 @@ Orbital size, opacity, back lobes and labels are in the **Display** menu.
 | Shift+C | Build with chlorine |
 | 1 2 3 4 5, 0 | sp, sp², sp³, sp³d, sp³d² on the selection, or hide the orbital |
 | Shift+H | Fill with hydrogen |
-| A | Turn lobes to bonds |
+| A | Restore the ideal shape |
 | Arrow keys | Nudge atoms, or turn them with the Turn tool |
 | Ctrl+click | Add to or remove from the selection |
 | Double-click | Center on an atom. With Shift, select every atom of that element; add Ctrl to keep the current selection |
@@ -81,8 +86,8 @@ Orbital size, opacity, back lobes and labels are in the **Display** menu.
 
 The **Examples** tab groups them by topic:
 
-- **Single bonds:** methane, water
-- **Double and triple bonds:** ethylene, acetylene, SO₂
+- **Single bonds:** H₂, methane, water
+- **Double and triple bonds:** ethylene, acetylene, O₂, CO₂, SO₂
 - **Rings and sheets:** benzene, cyclohexane (chair and boat), graphene
 - **More than four electron pairs:** PCl₅, SF₆
 - **Atomic orbitals:** the five d orbitals

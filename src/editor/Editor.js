@@ -12,7 +12,7 @@ import { Molecule } from '../chemistry/Molecule.js';
 import { ELEMENTS, elementData, usualBonds, bondLength } from '../chemistry/elements.js';
 import { ORBITALS, orbitalData, sigmaLobes, pAxes, isHybrid, hasNodes } from '../chemistry/orbitals.js';
 import {
-  arrange, attachment, direction, freeLobes, lobeDirs, matchLobes, pDirs, rotateAtoms, vec
+  arrange, attachment, direction, followRotation, freeLobes, lobeDirs, matchLobes, pDirs, rotateAtoms, vec
 } from '../chemistry/geometry.js';
 import { findOverlaps, resolveLink } from '../chemistry/overlaps.js';
 import { PRESETS } from './presets.js';
@@ -36,6 +36,7 @@ export class Editor extends EventEmitter {
     this.light = false;
     this._depth = 0;
     this._gesture = null;
+    this._poses = null;
   }
 
   // ---------------------------------------------------------------- state
@@ -70,12 +71,15 @@ export class Editor extends EventEmitter {
 
   /** Groups a drag into one undo step. */
   beginGesture() {
-    if (!this._gesture) this._gesture = this.molecule.serialize();
+    if (this._gesture) return;
+    this._gesture = this.molecule.serialize();
+    this._poses = this._savePoses();
   }
 
   endGesture() {
     const before = this._gesture;
     this._gesture = null;
+    this._poses = null;
     if (before && this.molecule.serialize() !== before) {
       this.history.push(before);
       this._changed();
@@ -86,6 +90,7 @@ export class Editor extends EventEmitter {
   cancelGesture() {
     const before = this._gesture;
     this._gesture = null;
+    this._poses = null;
     if (before && this.molecule.serialize() !== before) {
       this.molecule.restore(before);
       this._changed();
@@ -278,7 +283,7 @@ export class Editor extends EventEmitter {
         map.set(a.id, copy.id);
       }
       for (const b of [...this.molecule.bonds]) {
-        if (map.has(b.a) && map.has(b.b)) this.molecule.addBond(map.get(b.a), map.get(b.b), b.color);
+        if (map.has(b.a) && map.has(b.b)) this.molecule.addBond(map.get(b.a), map.get(b.b), b.color, b.usual);
       }
       for (const { id, ...l } of [...this.molecule.links]) {
         if (l.ring) {
@@ -328,48 +333,61 @@ export class Editor extends EventEmitter {
     }
   }
 
-  /** Turns the selected orbitals to point along their bonds, without moving any atom. */
-  /** Turns the orbitals of the selected atoms back onto their bonds. No atom moves. */
-  alignToBonds() {
-    const state = this.alignState();
-    if (!state) {
-      this.toast('Select a bonded atom with a hybrid orbital first', 'warn');
+  /**
+   * Gives the selected atoms their ideal shape again: attached groups swing back onto the lobes,
+   * bonds return to their usual length and p orbitals line up for π bonds. Rings keep their shape.
+   */
+  restoreShape() {
+    const state = this.shapeState();
+    if (state !== 'off') {
+      this.toast(state ? 'The shape is already ideal' : 'Select a bonded atom first', state ? 'info' : 'warn');
       return;
     }
-    if (state === 'on') {
-      this.toast('These orbitals already follow their bonds');
-      return;
-    }
-    let count = 0;
-    this.transact(() => {
-      for (const atom of this.selected.filter((a) => this._isOff(a))) {
-        arrange(this.molecule, atom, { move: false });
-        count++;
-      }
-    });
-    this.toast(`Turned ${plural(count, 'orbital')} back onto the bonds`);
+    this.transact(() => this._shapeTargets().forEach((a) => this._idealize(a)));
+    this.toast('Restored the ideal shape');
   }
 
-  /** 'off' when aligning would improve a selected atom, 'on' when not, null when it does not apply. */
-  alignState() {
-    const atoms = this.selected.filter((a) => this._canAlign(a));
+  /** 'off' when restoring would improve a selected atom, 'on' when not, null when nothing is bonded. */
+  shapeState() {
+    const atoms = this._shapeTargets();
     if (!atoms.length) return null;
-    return atoms.some((a) => this._isOff(a)) ? 'off' : 'on';
+    const strain = () => atoms.reduce((sum, a) => sum + this._strain(a), 0);
+    const before = strain();
+    if (before < 1) return 'on';
+    const poses = this._savePoses();
+    atoms.forEach((a) => this._idealize(a));
+    const after = strain();
+    for (const a of this.molecule.atoms) {
+      a.position.copy(poses.get(a.id).position);
+      a.quaternion.copy(poses.get(a.id).quaternion);
+    }
+    return before - after > 1 ? 'off' : 'on';
   }
 
-  _canAlign(atom) {
-    return isHybrid(atom.orbital) && this.molecule.neighbors(atom.id).length > 0;
+  /** The selected atoms, and for an end atom also the atom it is bonded to. */
+  _shapeTargets() {
+    const out = new Set();
+    for (const atom of this.selected) {
+      const neighbors = this.molecule.neighbors(atom.id);
+      if (neighbors.length === 1) out.add(neighbors[0]);
+      if (neighbors.length) out.add(atom);
+    }
+    return [...out];
   }
 
-  _isOff(atom) {
-    if (!this._canAlign(atom)) return false;
-    const before = this._misfit(atom);
-    if (before < 1) return false;
-    const saved = atom.quaternion.clone();
-    const fits = arrange(this.molecule, atom, { move: false });
-    const after = this._misfit(atom);
-    atom.quaternion.copy(saved);
-    return fits && before - after > 1;
+  _idealize(atom) {
+    if (isHybrid(atom.orbital)) arrange(this.molecule, atom);
+    for (const n of this.molecule.neighbors(atom.id)) this._stretch(atom, n, 1);
+  }
+
+  /** How far an atom is from its ideal shape: degrees off, plus percent off each bond length.
+   * Up to 10° passes, since real rings are never exactly tetrahedral. */
+  _strain(atom) {
+    const bent = isHybrid(atom.orbital) ? this._misfit(atom) : 0;
+    const stretched = this.molecule.neighbors(atom.id)
+      .filter((n) => !this._inRing(atom, n))
+      .reduce((sum, n) => sum + 100 * Math.abs(this.bondRatio(atom, n) - 1), 0);
+    return (bent < 10 ? 0 : bent) + (stretched < 1 ? 0 : stretched);
   }
 
   /** Degrees between an atom's orbitals and its bonds, plus the twist of its p orbitals. */
@@ -435,21 +453,117 @@ export class Editor extends EventEmitter {
     return c.divideScalar(atoms.length || 1);
   }
 
-  moveBy(delta) {
-    this.transact(() => this.selected.forEach((a) => a.position.add(delta)));
+  _savePoses() {
+    return new Map(this.molecule.atoms.map((a) => [a.id, { position: a.position.clone(), quaternion: a.quaternion.clone() }]));
   }
 
-  /** Turns one atom in place, or several as a rigid group about their centre. */
+  /** Moves the selected atoms. Their bonds stretch, and the orbitals at both ends turn with the bonds. */
+  moveBy(delta) {
+    this.transact(() => {
+      const start = this._poses || this._savePoses();
+      this.selected.forEach((a) => a.position.add(delta));
+      const affected = new Set();
+      for (const b of this.molecule.bonds) {
+        if (this.selection.has(b.a) !== this.selection.has(b.b)) affected.add(b.a).add(b.b);
+      }
+      affected.forEach((id) => this._follow(this.molecule.atom(id), start));
+    });
+  }
+
+  /** Turns an orbital by as much as its bonds have turned since `start`. */
+  _follow(atom, start) {
+    const old = start.get(atom.id);
+    const from = [];
+    const to = [];
+    for (const n of this.molecule.neighbors(atom.id)) {
+      const before = start.get(n.id).position.clone().sub(old.position);
+      const now = n.position.clone().sub(atom.position);
+      if (before.lengthSq() < 1e-6 || now.lengthSq() < 1e-6) continue;
+      from.push(before.normalize());
+      to.push(now.normalize());
+    }
+    if (from.length) atom.quaternion.copy(old.quaternion).premultiply(followRotation(from, to)).normalize();
+  }
+
+  /**
+   * Turns the selection about its centre, and everything bonded to it turns along. Turning one
+   * atom about one of its own bonds is a twist: the group across that bond stays still.
+   */
   rotateBy(axis, radians) {
     const atoms = this.selected;
+    if (!atoms.length) return;
+    const ids = new Set(atoms.flatMap((a) => [...this.molecule.fragment(a.id)]));
+    if (atoms.length === 1) {
+      const [atom] = atoms;
+      for (const n of this.molecule.neighbors(atom.id)) {
+        if (Math.abs(direction(atom, n).dot(axis)) < 0.9999 || this._inRing(atom, n)) continue;
+        this.molecule.fragment(n.id, atom.id).forEach((id) => ids.delete(id));
+      }
+    }
     const q = new THREE.Quaternion().setFromAxisAngle(axis, radians);
-    this.transact(() => rotateAtoms(this.molecule, atoms.map((a) => a.id), this.centroid(atoms), q));
+    this.transact(() => rotateAtoms(this.molecule, ids, this.centroid(atoms), q));
   }
 
-  /** World direction of a gizmo axis: the atom's own axes, or the scene's for a group. */
+  /** True when the bond between two neighbors is part of a ring. */
+  _inRing(atom, neighbor) {
+    return this.molecule.fragment(neighbor.id, atom.id).has(atom.id);
+  }
+
+  /** The bond that the X axis of a single selected atom follows: a π bond first, then the largest group. */
+  twistPartner(atom) {
+    const m = this.molecule;
+    const rank = (n) => 1e4 * m.linksBetween(atom.id, n.id).length + m.fragment(n.id, atom.id).size;
+    const open = m.neighbors(atom.id).filter((n) => !this._inRing(atom, n));
+    return open.reduce((best, n) => (!best || rank(n) > rank(best) ? n : best), null);
+  }
+
+  /** Orientation of the turning axes: X along the main bond of a single atom, or the scene's axes for a group. */
+  frame() {
+    if (this.selection.size !== 1) return new THREE.Quaternion();
+    const atom = this.primary;
+    const partner = this.twistPartner(atom);
+    if (!partner) return atom.quaternion.clone();
+    const x = direction(atom, partner);
+    const own = [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)].map((v) => v.applyQuaternion(atom.quaternion));
+    const z = Math.abs(own[0].dot(x)) < 0.9 ? own[0] : own[1];
+    z.addScaledVector(x, -z.dot(x)).normalize();
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z));
+  }
+
+  /** World direction of a turning axis. */
   axis(name) {
-    const v = new THREE.Vector3(name === 'x' ? 1 : 0, name === 'y' ? 1 : 0, name === 'z' ? 1 : 0);
-    return this.selection.size === 1 ? v.applyQuaternion(this.primary.quaternion) : v;
+    return new THREE.Vector3(name === 'x' ? 1 : 0, name === 'y' ? 1 : 0, name === 'z' ? 1 : 0).applyQuaternion(this.frame());
+  }
+
+  // ---------------------------------------------------------------- bond length
+  /** Length of a bond compared with the usual one: 1 is the usual length. */
+  bondRatio(a, b) {
+    return a.position.distanceTo(b.position) / this._usualLength(a, b);
+  }
+
+  _usualLength(a, b) {
+    return this.molecule.bond(a.id, b.id).usual || bondLength(a.element, b.element);
+  }
+
+  /** Slides `other`, with everything attached to it, along its bond to `atom`. Ring bonds cannot slide. */
+  setBondRatio(atom, other, ratio) {
+    if (this._inRing(atom, other)) return false;
+    this.transact(() => this._stretch(atom, other, ratio));
+    return true;
+  }
+
+  _stretch(atom, other, ratio) {
+    const ids = this.molecule.fragment(other.id, atom.id);
+    if (ids.has(atom.id)) return;
+    const shift = direction(atom, other).multiplyScalar((ratio - this.bondRatio(atom, other)) * this._usualLength(atom, other));
+    ids.forEach((id) => this.molecule.atom(id).position.add(shift));
+  }
+
+  /** Bond lengths of a single selected atom, for the readout while dragging. */
+  lengthText() {
+    if (this.selection.size !== 1) return '';
+    const atom = this.primary;
+    return this.molecule.neighbors(atom.id).map((n) => `${atom.name}–${n.name} ${Math.round(100 * this.bondRatio(atom, n))}%`).join(', ');
   }
 
   // ---------------------------------------------------------------- bonds

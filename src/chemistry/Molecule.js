@@ -69,11 +69,12 @@ export class Molecule {
     return this.bonds.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)) || null;
   }
 
-  addBond(a, b, color = null) {
+  /** `usual` is the length that counts as 100%: how far apart the atoms are when they bond. */
+  addBond(a, b, color = null, usual = this.atom(a).position.distanceTo(this.atom(b).position)) {
     if (a === b) return null;
     const existing = this.bond(a, b);
     if (existing) return existing;
-    const bond = { id: this._id('b'), a, b, color };
+    const bond = { id: this._id('b'), a, b, color, usual };
     this.bonds.push(bond);
     return bond;
   }

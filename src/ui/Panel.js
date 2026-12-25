@@ -6,6 +6,8 @@ import { ORBITALS, ORBITAL_GROUPS, orbitalData, hasNodes } from '../chemistry/or
 import { resolveLink } from '../chemistry/overlaps.js';
 import { PRESETS, PRESET_GROUPS } from '../editor/presets.js';
 
+const AXES = ['x', 'y', 'z'];
+
 /** The value shared by every item, or undefined when they differ. */
 const shared = (items, get) => {
   const first = get(items[0]);
@@ -15,8 +17,10 @@ const shared = (items, get) => {
 export class Panel {
   constructor(editor) {
     this.editor = editor;
+    this.turnStep = 15;
     this._buildExamples();
     this._buildOrbitals();
+    this._buildTurn();
     $('atom-element').append(...Object.entries(ELEMENTS).map(([symbol, d]) => el('option', { value: symbol, text: `${symbol}  ${d.name}` })));
     this._bind();
     this.showTab('edit');
@@ -82,6 +86,53 @@ export class Panel {
     }
   }
 
+  _buildTurn() {
+    const button = (axis, sign, text) => el('button', {
+      class: 'btn', text, 'aria-label': `Turn ${axis.toUpperCase()} ${sign > 0 ? 'forward' : 'back'}`,
+      on: { click: () => this.editor.rotateBy(this.editor.axis(axis), sign * THREE.MathUtils.degToRad(this.turnStep)) }
+    });
+    $('turn').append(...AXES.map((axis) => el('div', { class: 'turn-axis' },
+      [el('b', { text: axis.toUpperCase() }), button(axis, -1, '−'), button(axis, 1, '+')])));
+    $('turn-step').addEventListener('click', (event) => {
+      if (!event.target.dataset.step) return;
+      this.turnStep = Number(event.target.dataset.step);
+      this.render();
+    });
+  }
+
+  /** One slider for each bond of the selected atom, or for the bond between two selected atoms. */
+  _renderLengths(atoms) {
+    const e = this.editor;
+    const m = e.molecule;
+    const [atom, second] = atoms;
+    const others = atoms.length === 1 ? m.neighbors(atom.id) : atoms.length === 2 && m.bond(atom.id, second.id) ? [second] : [];
+    $('length-box').hidden = !others.length;
+    const box = $('lengths');
+    const key = [atom, ...others].map((a) => `${a.id}|${a.name}`).join();
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren(...others.map((n) => {
+        const input = el('input', { type: 'range', min: 60, max: 180, step: 5, data: { to: n.id } });
+        input.addEventListener('input', () => {
+          e.beginGesture();
+          e.setBondRatio(m.atom(atom.id), m.atom(n.id), Number(input.value) / 100);
+        });
+        input.addEventListener('change', () => e.endGesture());
+        return el('label', { class: 'slider' }, [`${atom.name}–${n.name}`, el('output'), input]);
+      }));
+    }
+    let rings = 0;
+    for (const input of box.querySelectorAll('input')) {
+      const other = m.atom(input.dataset.to);
+      const percent = Math.round(100 * e.bondRatio(atom, other));
+      input.disabled = e._inRing(atom, other);
+      if (input.disabled) rings++;
+      setValue(input, percent);
+      input.previousSibling.textContent = `${percent}%`;
+    }
+    $('length-note').textContent = rings ? 'Bonds inside a ring cannot be stretched here.' : '100% is the usual length.';
+  }
+
   _bind() {
     const e = this.editor;
     const click = (id, run) => $(id).addEventListener('click', run);
@@ -96,7 +147,7 @@ export class Panel {
     click('overlap-clear', () => e.clearOverlaps());
     click('fill', () => e.fillHydrogens());
     click('fill-all', () => e.fillHydrogens());
-    click('align', () => e.alignToBonds());
+    click('align', () => e.restoreShape());
 
     $('bond-order').addEventListener('click', (event) => {
       const { order } = event.target.dataset;
@@ -170,12 +221,13 @@ export class Panel {
     $('fill').disabled = needed === 0;
     $('fill').textContent = needed ? `Fill with ${needed} H` : 'Fill with H';
 
-    const align = e.alignState();
-    $('align-box').hidden = !align;
-    $('align').disabled = align !== 'off';
-    $('align-note').textContent = align === 'off'
-      ? 'The lobes no longer point along the bonds. This turns the orbital back; atoms stay where they are.'
-      : 'The lobes point along the bonds.';
+    $('align-box').hidden = e.shapeState() !== 'off';
+    const partner = one && e.twistPartner(one);
+    $('turn-note').textContent = partner
+      ? `X twists around the ${one.name}–${partner.name} bond. Y and Z turn the whole molecule.`
+      : 'Bonded atoms turn along.';
+    pressOnly($('turn-step'), 'step', this.turnStep);
+    this._renderLengths(atoms);
 
     setValue($('atom-color'), atoms[0].color);
     setValue($('atom-radius'), atoms[0].radius);

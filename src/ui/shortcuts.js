@@ -51,7 +51,7 @@ export function bindShortcuts(editor, scene) {
     else if (key === 'h' && e.shiftKey) run = () => editor.fillHydrogens();
     else if (key === 'c' && e.shiftKey) run = () => editor.pickElement('Cl');
     else if (e.shiftKey) return;
-    else if (key === 'a' && has) run = () => editor.alignToBonds();
+    else if (key === 'a' && has) run = () => editor.restoreShape();
     else if (TOOL_KEYS[key]) run = () => editor.setTool(TOOL_KEYS[key]);
     else if (ELEMENT_KEYS[key]) run = () => editor.pickElement(ELEMENT_KEYS[key]);
     else if (ORBITAL_KEYS[key] && has) run = () => editor.setOrbital(ORBITAL_KEYS[key]);

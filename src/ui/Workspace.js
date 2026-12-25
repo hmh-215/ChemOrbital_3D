@@ -5,8 +5,8 @@ import { ORBITALS } from '../chemistry/orbitals.js';
 import { describeMolecule } from '../chemistry/formula.js';
 
 const HINTS = {
-  select: 'Drag an atom to move it. Drag an arrow to move along one axis.',
-  rotate: 'Drag a ring to turn the selected orbital. Hold Alt for 1° steps.',
+  select: 'Drag an atom to move it. Its bonds stretch and the lobes follow.',
+  rotate: 'Drag a ring to turn the atom with everything bonded to it. The X ring twists around a bond.',
   build: 'Click a lobe to bond the new atom there, or empty space to place it alone.',
   bond: 'Drag from one atom to another. Repeat to go from single to double to triple.',
   box: 'Drag a box around atoms to select them.'
@@ -14,7 +14,7 @@ const HINTS = {
 
 const TOUCH_HINTS = {
   select: 'Tap to select, hold to add more. Drag a selected atom or an arrow to move it.',
-  rotate: 'Tap an atom, then drag a ring to turn its orbital.',
+  rotate: 'Tap an atom, then drag a ring. Bonded atoms turn along.',
   build: 'Tap a lobe to bond an atom there, or empty space to place one.',
   bond: 'Drag from atom to atom, or tap one and then the other.',
   box: 'Drag a box around atoms. Two fingers still move the view.'

@@ -110,8 +110,7 @@ export class SceneView {
     this.scene.background.setHex(e.light ? THEME.light : THEME.dark);
 
     const mode = e.selection.size ? { select: 'move', rotate: 'rotate' }[e.tool] : null;
-    const own = e.selection.size === 1 && mode === 'rotate';
-    this.gizmo.place(mode || null, e.centroid(), own ? e.primary.quaternion : new THREE.Quaternion());
+    this.gizmo.place(mode || null, e.centroid(), mode === 'rotate' ? e.frame() : new THREE.Quaternion());
     if (e.tool !== 'build') this._hideGhost();
     if (!this.drag) this.canvas.style.cursor = '';
     this.dirty = true;
@@ -315,6 +314,7 @@ export class SceneView {
     if (!point || !d.last) return;
     this.editor.moveBy(point.clone().sub(d.last));
     d.last = point;
+    this._say(this.editor.lengthText());
   }
 
   _dragMove(d) {
@@ -324,7 +324,7 @@ export class SceneView {
     if (wanted === d.done) return;
     this.editor.moveBy(d.dir.clone().multiplyScalar(wanted - d.done));
     d.done = wanted;
-    this._say(`${d.axis.toUpperCase()} ${wanted > 0 ? '+' : ''}${wanted.toFixed(1)}`);
+    this._say(`${d.axis.toUpperCase()} ${wanted > 0 ? '+' : ''}${wanted.toFixed(1)}  ${this.editor.lengthText()}`);
   }
 
   _dragRotate(d, e, at) {

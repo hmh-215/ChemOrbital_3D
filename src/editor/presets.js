@@ -185,6 +185,37 @@ export const PRESETS = [
     }
   },
   {
+    id: 'h2', formula: 'H₂', name: 'Hydrogen', note: 's–s σ bond', camera: [0, 1.5, 6],
+    build(m) {
+      const h1 = add(m, 'H1', [-0.975, 0, 0], 's');
+      hydrogen(m, 'H2', [0.975, 0, 0], h1);
+      return h1;
+    }
+  },
+  {
+    id: 'o2', formula: 'O₂', name: 'Oxygen', note: 'sp², one π bond', camera: [0, 2, 7.5],
+    build(m) {
+      const o1 = add(m, 'O1', [-1.1, 0, 0], 'sp2', { quaternion: turn(0, 0, 0) });
+      const o2 = add(m, 'O2', [1.1, 0, 0], 'sp2', { quaternion: turn(0, 0, Math.PI) });
+      m.addBond(o1.id, o2.id);
+      pi(m, o1, o2);
+      return o1;
+    }
+  },
+  {
+    id: 'co2', formula: 'CO₂', name: 'Carbon dioxide', note: 'sp, two π bonds at 90°', camera: [0, 2.5, 8.5],
+    build(m) {
+      const c = add(m, 'C', [0, 0, 0], 'sp', { quaternion: turn(0, 0, 0) });
+      const o1 = add(m, 'O1', [-2.1, 0, 0], 'sp2', { quaternion: turn(Math.PI / 2, 0, 0) });
+      const o2 = add(m, 'O2', [2.1, 0, 0], 'sp2', { quaternion: turn(0, 0, Math.PI) });
+      m.addBond(c.id, o1.id);
+      m.addBond(c.id, o2.id);
+      m.addLink({ a: c.id, b: o1.id, axisA: 'py', axisB: 'pz' });
+      pi(m, c, o2);
+      return c;
+    }
+  },
+  {
     id: 'd', formula: '5 × d', name: 'The five d orbitals', note: 'With nodal surfaces', camera: [0, 4.2, 14.5],
     build(m) {
       const atoms = [['3d_xy', 'dxy'], ['3d_xz', 'dxz'], ['3d_yz', 'dyz'], ['3d_x2y2', 'dx2y2'], ['3d_z2', 'dz2']]
@@ -196,8 +227,8 @@ export const PRESETS = [
 
 /** How the Examples tab arranges them. */
 export const PRESET_GROUPS = [
-  { name: 'Single bonds', ids: ['ch4', 'h2o'] },
-  { name: 'Double and triple bonds', ids: ['c2h4', 'c2h2', 'so2'] },
+  { name: 'Single bonds', ids: ['h2', 'ch4', 'h2o'] },
+  { name: 'Double and triple bonds', ids: ['c2h4', 'c2h2', 'o2', 'co2', 'so2'] },
   { name: 'Rings and sheets', ids: ['benzene', 'chair', 'boat', 'graphene'] },
   { name: 'More than four electron pairs', ids: ['pcl5', 'sf6'] },
   { name: 'Atomic orbitals', ids: ['d'] }

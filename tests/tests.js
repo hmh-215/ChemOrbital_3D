@@ -7,7 +7,7 @@ import { PRESETS, PRESET_GROUPS } from '../src/editor/presets.js';
 import { ORBITALS, sigmaLobes } from '../src/chemistry/orbitals.js';
 import { parseElement } from '../src/chemistry/elements.js';
 import { describeMolecule } from '../src/chemistry/formula.js';
-import { direction, lobeDirs, lobeRoles, matchLobes } from '../src/chemistry/geometry.js';
+import { direction, lobeDirs, lobeLines, lobeRoles, matchLobes } from '../src/chemistry/geometry.js';
 import { resolveLink } from '../src/chemistry/overlaps.js';
 
 const tests = [];
@@ -57,7 +57,7 @@ test('every orbital has unit lobes that are not duplicated', () => {
 
 const EXPECTED = {
   ch4: 'CH₄', c2h4: 'CH₂=CH₂', c2h2: 'HC≡CH', benzene: 'C₆H₆', chair: 'C₆H₁₂', boat: 'C₆H₁₂',
-  graphene: 'C₄₂', pcl5: 'PCl₅', sf6: 'SF₆', so2: 'SO₂', h2o: 'H₂O', d: '5 × d'
+  graphene: 'C₄₂', pcl5: 'PCl₅', sf6: 'SF₆', so2: 'SO₂', h2o: 'H₂O', h2: 'H₂', o2: 'O₂', co2: 'CO₂', d: '5 × d'
 };
 for (const preset of PRESETS) {
   test(`example ${preset.id}: formula, lobes on bonds, bonding overlaps`, () => {
@@ -211,11 +211,11 @@ test('a quarter turn breaks a π bond and a half turn restores it', () => {
   e.select(e.molecule.atoms.find((a) => a.name === 'C2').id);
   turn(e, 'x', 90);
   eq(links(e)[0], null);
-  eq(e.alignState(), 'off');
+  eq(e.shapeState(), 'off');
   turn(e, 'x', 90);
   eq(links(e)[0].type, 'pi');
   turn(e, 'x', 90);
-  e.alignToBonds();
+  e.restoreShape();
   eq(links(e)[0].type, 'pi');
 });
 
@@ -354,26 +354,119 @@ test('changing the element renames, recolors and keeps the bonds', () => {
   eq(sigmaLobes(atom.orbital).length, 4);
 });
 
-test('align is offered only when it helps, and moves no atom', () => {
+const distances = (m) => m.bonds.map((b) => m.atom(b.a).position.distanceTo(m.atom(b.b).position));
+const fits = (m) => Math.min(...m.atoms.map((a) => worstFit(m, a)));
+
+test('turning an atom carries everything bonded to it', () => {
+  for (const id of ['ch4', 'c2h4', 'benzene', 'chair', 'sf6', 'h2o']) {
+    const e = new Editor();
+    e.loadPreset(id);
+    const m = e.molecule;
+    const [atom] = m.atoms;
+    const fit = fits(m);
+    const before = distances(m);
+    const pairs = m.atoms.map((a) => a.position.distanceTo(m.atoms[1].position));
+    const places = m.atoms.map((a) => a.position.clone());
+    e.select(atom.id);
+    turn(e, 'y', 35);
+    turn(e, 'z', 50);
+    distances(m).forEach((d, i) => near(d, before[i], 1e-6, id));
+    m.atoms.forEach((a, i) => near(a.position.distanceTo(m.atoms[1].position), pairs[i], 1e-6, id));
+    near(fits(m), fit, 1e-6, id);
+    near(atom.position.distanceTo(places[0]), 0, 1e-6, id);
+    ok(m.neighbors(atom.id).some((n) => n.position.distanceTo(places[m.atoms.indexOf(n)]) > 0.5), `${id} neighbors should move`);
+  }
+});
+
+test('turning about a bond twists only this side of it', () => {
+  const { e, a, b } = ethane();
+  e.fillHydrogens();
+  const m = e.molecule;
+  e.select(a.id);
+  const mine = m.neighbors(a.id).filter((n) => n !== b);
+  const theirs = m.neighbors(b.id);
+  const before = new Map(m.atoms.map((x) => [x.id, x.position.clone()]));
+  turn(e, 'x', 60);
+  mine.forEach((n) => ok(n.position.distanceTo(before.get(n.id)) > 0.5));
+  theirs.forEach((n) => near(n.position.distanceTo(before.get(n.id)), 0, 1e-6));
+  ok(fits(m) > 0.999);
+});
+
+test('turning leaves other molecules alone', () => {
+  const { e, atom } = start();
+  e.fillHydrogens();
+  const other = e.placeAtom(V(9, 0, 0), { element: 'O', orbital: 'sp3' });
+  e.select(atom.id);
+  turn(e, 'y', 90);
+  near(other.position.distanceTo(V(9, 0, 0)), 0, 1e-9);
+});
+
+test('moving an atom stretches its bond and the lobes follow', () => {
+  const { e, atom: a } = start();
+  const b = e.buildOn(a, V(1, 1, 1));
+  const m = e.molecule;
+  e.select(b.id);
+  const home = b.position.clone();
+  const poses = m.atoms.map((x) => x.quaternion.clone());
+  e.beginGesture();
+  for (let i = 0; i < 12; i++) e.moveBy(V(-0.1, 0.25, 0.1));
+  ok(e.bondRatio(a, b) > 1.1);
+  ok(worstFit(m, a) > 0.999 && worstFit(m, b) > 0.999, 'both lobes should stay on the bond');
+  e.moveBy(home.sub(b.position));
+  m.atoms.forEach((x, i) => near(Math.abs(x.quaternion.dot(poses[i])), 1, 1e-6));
+  e.endGesture();
+});
+
+test('a lobe is drawn on its bond even when the angle is not ideal', () => {
+  const { e, atom } = start();
+  e.fillHydrogens();
+  const h = e.molecule.neighbors(atom.id)[0];
+  e.select(h.id);
+  e.moveBy(V(0.9, 0.4, 0));
+  const drawn = lobeLines(e.molecule, atom).map((d, i) => (d ? V(...d).applyQuaternion(atom.quaternion) : lobeDirs(atom)[i]));
+  for (const n of e.molecule.neighbors(atom.id)) {
+    ok(Math.max(...drawn.map((d) => d.dot(direction(atom, n)))) > 0.9995);
+  }
+});
+
+test('bond length slides the whole group, but not a ring bond', () => {
+  const { e, a, b } = ethane();
+  e.fillHydrogens();
+  const gap = b.position.distanceTo(e.molecule.neighbors(b.id)[1].position);
+  ok(e.setBondRatio(a, b, 1.5));
+  near(e.bondRatio(a, b), 1.5, 1e-6);
+  near(b.position.distanceTo(e.molecule.neighbors(b.id)[1].position), gap, 1e-6);
+  e.loadPreset('benzene');
+  const [c] = e.molecule.atoms;
+  const next = e.molecule.neighbors(c.id).find((n) => n.element === 'C');
+  eq(e.setBondRatio(c, next, 1.5), false);
+});
+
+test('restoring the shape is offered only when it helps', () => {
   const e = new Editor();
   for (const { id } of PRESETS) {
     e.loadPreset(id);
     e.selectAll();
-    ok(e.alignState() !== 'off', `${id} should already be aligned`);
+    // The boat really is strained: its flagpole hydrogens are bent.
+    eq(e.shapeState() === 'off', id === 'boat', id);
   }
   e.loadPreset('ch4');
-  const [carbon] = e.molecule.atoms;
-  e.select(carbon.id);
-  e.rotateBy(V(0, 0, 1), 0.6);
-  eq(e.alignState(), 'off');
-  const places = () => JSON.stringify(e.molecule.atoms.map((a) => a.position));
-  const before = places();
-  e.alignToBonds();
-  eq(places(), before);
-  eq(e.alignState(), 'on');
-  ok(worstFit(e.molecule, carbon) > 0.999);
-  e.select(e.molecule.atoms[1].id);
-  eq(e.alignState(), null);
+  const m = e.molecule;
+  const [carbon, h, h2] = m.atoms;
+  e.select(h.id);
+  e.moveBy(V(0.8, 0.5, 0.3));
+  eq(e.shapeState(), 'off');
+  e.restoreShape();
+  eq(e.shapeState(), 'on');
+  near(angle(carbon, h, h2), 109.47, 0.1);
+  distances(m).forEach((d) => near(d, 1.95, 1e-6));
+  e.loadPreset('boat');
+  e.selectAll();
+  e.restoreShape();
+  noClashes(m);
+  e.clear();
+  e.placeAtom(V(0, 0, 0), { element: 'C', orbital: 'sp3' });
+  eq(e.shapeState(), null);
 });
 
 test('a cancelled drag leaves no trace', () => {

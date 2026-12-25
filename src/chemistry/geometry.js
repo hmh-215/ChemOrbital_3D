@@ -143,6 +143,40 @@ export function lobeRoles(molecule, atom) {
   });
 }
 
+/**
+ * Local direction to draw each lobe in: along its bond for hybrid lobes that hold one, so a
+ * lobe stays on its bond even when the angles are not ideal. Null means the ideal direction.
+ */
+export function lobeLines(molecule, atom) {
+  const { lobes } = orbitalData(atom.orbital);
+  const lines = lobes.map(() => null);
+  const hybrid = lobes.map((l, i) => i).filter((i) => lobes[i].kind === 'hybrid');
+  if (!hybrid.length) return lines;
+  const back = atom.quaternion.clone().invert();
+  const dirs = molecule.neighbors(atom.id).map((n) => direction(atom, n).applyQuaternion(back));
+  matchLobes(dirs, hybrid.map((i) => vec(lobes[i].d))).forEach((j, k) => {
+    if (j < 0) return;
+    const i = hybrid[j];
+    if (dirs[k].dot(vec(lobes[i].d)) < 0.9999) lines[i] = dirs[k].toArray().map((v) => Number(v.toFixed(3)));
+  });
+  return lines;
+}
+
+/** The rotation that best carries one list of directions onto another. */
+export function followRotation(from, to) {
+  if (from.length === 1) return new THREE.Quaternion().setFromUnitVectors(from[0], to[0]);
+  const q = new THREE.Quaternion();
+  const turned = new THREE.Vector3();
+  for (let i = 0; i < 60; i++) {
+    const error = new THREE.Vector3();
+    from.forEach((d, k) => error.add(turned.copy(d).applyQuaternion(q).cross(to[k])));
+    const size = error.length() / from.length;
+    if (size < 1e-7) break;
+    q.premultiply(new THREE.Quaternion().setFromAxisAngle(error.normalize(), size)).normalize();
+  }
+  return q;
+}
+
 /** Rigidly rotates a set of atoms about a point. */
 export function rotateAtoms(molecule, ids, pivot, q) {
   for (const id of ids) {
