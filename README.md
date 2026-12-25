@@ -33,7 +33,11 @@ An interactive 3D web app for General Chemistry. Build molecules from atomic and
 
 The bar with elements and orbitals appears only with the Build tool. Click an element again to go to its next orbital.
 
-With every tool, drag empty space to look around, scroll to zoom and right-drag to pan.
+| Camera | Mouse |
+| :--- | :--- |
+| Change the angle | Right-drag with any tool, or drag empty space with the Turn tool |
+| Move the view | Drag empty space with any tool except Turn and Box, or middle-drag |
+| Zoom | Scroll |
 
 ![Turning an orbital](docs/screenshots/editor_turn.jpg)
 
@@ -59,8 +63,8 @@ Orbital size, opacity, back lobes and labels are in the **Display** menu.
 
 | Gesture | Action |
 | :--- | :--- |
-| One finger | Look around, or drag a handle or a selected atom |
-| Two fingers | Pinch to zoom, drag to pan, with any tool |
+| One finger | Drag a handle or a selected atom. On empty space, move the view, or change the camera angle with the Turn tool |
+| Two fingers | Drag to change the camera angle, pinch to zoom, with any tool |
 | Tap, hold an atom | Select it, add it to the selection |
 | Double-tap | Center on an atom; on empty space, fit the view |
 | Swipe the tab bar | Fold the panel down or up |

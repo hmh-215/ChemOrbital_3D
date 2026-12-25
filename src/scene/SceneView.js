@@ -1,11 +1,12 @@
 /**
  * WebGL view and pointer input. Frames are drawn only when something changed.
  *
- * Every tool: drag empty space to orbit, wheel to zoom, right-drag to pan,
+ * Every tool: right-drag to change the camera angle, middle-drag to pan, wheel to zoom.
+ * Dragging empty space pans, or changes the camera angle with the Turn tool.
  * Shift-drag to box-select, Ctrl-click to add to the selection.
  *
- * Touch: one finger orbits unless it starts on a handle, a selected atom or, with the Bond
- * tool, any atom. A second finger always pans and zooms, and undoes what the first had begun.
+ * Touch: one finger does what the left button does, but moves an atom only when it is selected.
+ * Two fingers always change the camera angle and zoom, and undo what the first had begun.
  * Hold an atom to add it to the selection; double-tap to center on it or to fit the view.
  */
 import { MoleculeLayer } from './MoleculeLayer.js';
@@ -82,6 +83,9 @@ export class SceneView {
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 2;
     this.controls.maxDistance = 80;
+    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+    this.controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
 
     editor.on('change', () => { this.stale = true; });
     editor.on('camera', (request) => this._moveCamera(request));
@@ -248,7 +252,7 @@ export class SceneView {
     const pick = this._pickNear(at, touch);
     const onNucleus = pick && !pick.lobe;
     const handle = this._reach(at, touch && !onNucleus, () => this.gizmo.pick(this.raycaster));
-    // A finger turns the view unless it starts on something already chosen for editing.
+    // A finger drags the view unless it starts on something already chosen for editing.
     const grabs = onNucleus && (!touch || this.editor.selection.has(pick.atom.id));
     if (touch && pick) base.hold = setTimeout(() => this._hold(), HOLD_MS);
     if (tool === 'box' || e.shiftKey) this.drag = { ...base, kind: 'box', pick };
@@ -256,7 +260,11 @@ export class SceneView {
     else if (tool === 'select' && grabs && !base.ctrl) this.drag = { ...base, kind: 'atom', pick };
     else if (tool === 'bond' && (touch ? onNucleus : pick)) this.drag = { ...base, kind: 'bond', pick };
     else {
-      this.drag = { ...base, kind: 'orbit', pick };
+      // The Move tool moves the view, the Turn tool turns it.
+      const turns = tool === 'rotate';
+      this.controls.mouseButtons.LEFT = turns ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+      this.controls.touches.ONE = turns ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN;
+      this.drag = { ...base, kind: 'view', pick };
       return;
     }
     this.controls.enabled = false;
